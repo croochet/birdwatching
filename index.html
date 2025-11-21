@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Birdwatching</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --bg-color: #FEFEFA; /* Nova cor de fundo */
+            --text-color: #050505; /* Texto escuro para contraste */
+            --blur-amount: 4px;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'IBM Plex Mono', monospace;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 1s ease;
+        }
+
+        /* Ocultar vídeo da webcam (não é um espelho) */
+        #webcam {
+            position: absolute;
+            opacity: 0;
+            width: 1px;
+            height: 1px;
+            pointer-events: none;
+        }
+
+        /* Container do contador */
+        .counter-container {
+            position: relative;
+            z-index: 10;
+            text-align: center;
+            width: 100%;
+            opacity: 0; /* Escondido inicialmente */
+            transition: opacity 1s ease;
+        }
+
+        .counter-container.active {
+            opacity: 1;
+        }
+
+        #counter {
+            font-size: clamp(4rem, 15vw, 20rem);
+            font-weight: 700;
+            line-height: 1;
+            letter-spacing: -0.05em;
+            transition: filter 0.8s ease, opacity 0.8s ease, color 0.5s ease;
+            font-feature-settings: "tnum";
+            font-variant-numeric: tabular-nums;
+            color: #111; /* Cor mais escura para o contador */
+        }
+
+        /* Estado: Testemunhando (Olhando) */
+        .state-witnessing #counter {
+            filter: blur(0px);
+            opacity: 1;
+            color: #000000;
+            text-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+        }
+
+        /* Estado: Indiferença (Não olhando) */
+        .state-indifference #counter {
+            filter: blur(var(--blur-amount));
+            opacity: 0.4;
+            color: #666; /* Cor mais clara para o estado desfocado */
+        }
+
+        /* Status indicator */
+        #status-text {
+            margin-top: 2rem;
+            /* Remover estilos de texto antigos e ajustar para ícone */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            opacity: 0.6;
+            transition: all 0.5s ease;
+            color: #555;
+            height: 32px; /* Altura fixa para evitar pulos no layout */
+        }
+
+        .state-witnessing #status-text {
+            color: #333;
+            opacity: 1;
+        }
+        
+        .state-indifference #status-text {
+            color: #999;
+            opacity: 0.4;
+        }
+
+        /* Overlay de Início (agora apenas para carregamento ou erro) */
+        #overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 50;
+            padding: 2rem;
+            text-align: center;
+            opacity: 0; /* Escondido por padrão, só aparece se necessário */
+            pointer-events: none;
+            transition: opacity 0.5s ease;
+        }
+        
+        #overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* Preview da Câmera (Notch Style) */
+        #eye-preview {
+            position: fixed;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 220px; /* Largura do notch */
+            height: 40px; /* Altura do notch */
+            overflow: hidden;
+            z-index: 60; /* Acima de tudo */
+            opacity: 0;
+            transition: opacity 1s ease;
+            border-bottom-left-radius: 18px;
+            border-bottom-right-radius: 18px;
+            background-color: #111; /* Fundo escuro para integrar */
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            pointer-events: none;
+        }
+
+        #eye-preview.active {
+            opacity: 1;
+        }
+
+        #preview-video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            /* Centralizado horizontalmente, ~40% do topo para focar nos olhos */
+            object-position: 50% 40%; 
+            transform: scaleX(-1) scale(2.0); /* Zoom ajustado para o tamanho do notch */
+            filter: grayscale(100%) contrast(110%) brightness(0.8);
+        }
+
+        .btn-start {
+            margin-top: 2rem;
+            background: transparent;
+            border: 1px solid var(--text-color);
+            color: var(--text-color);
+            padding: 1rem 2rem;
+            font-family: 'IBM Plex Mono', monospace;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            transition: all 0.3s ease;
+            display: none; /* Escondido por padrão */
+        }
+
+        .btn-start:hover {
+            background: var(--text-color);
+            color: var(--bg-color);
+        }
+
+        /* Modal Sobre */
+        #about-modal {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background-color: #FEFEFA; 
+            border-top: 1px solid #ddd; /* Borda mais clara */
+            padding: 2rem;
+            transform: translateY(100%);
+            transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+            z-index: 40;
+            max-height: 80vh;
+            overflow-y: auto;
+            color: #333; /* Texto escuro */
+        }
+
+        #about-modal.open {
+            transform: translateY(0);
+        }
+
+        .about-trigger {
+            position: fixed;
+            top: 2rem; /* Movido para o topo */
+            right: 2rem;
+            background: none;
+            border: none;
+            color: var(--text-color);
+            cursor: pointer;
+            z-index: 45;
+            padding: 8px;
+            opacity: 0.5;
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+
+        .about-trigger:hover {
+            opacity: 1;
+            transform: scale(1.1);
+        }
+
+        .close-modal {
+            position: absolute;
+            top: 2rem;
+            right: 2rem;
+            background: none;
+            border: none;
+            color: #333; /* Cor mais escura para o botão fechar */
+            font-size: 1.5rem;
+            cursor: pointer;
+        }
+
+        .quote {
+            border-left: 2px solid #ccc; /* Borda mais clara */
+            padding-left: 1rem;
+            margin: 1.5rem 0;
+            font-style: italic;
+            color: #888;
+        }
+
+        /* Loader visual */
+        .loader {
+            width: 20px;
+            height: 20px;
+            border: 2px solid #ccc; /* Borda mais clara */
+            border-top-color: #333; /* Cor mais escura para o top */
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            display: none;
+            margin-top: 1rem;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Estilo do Selo Postal */
+        #stamp {
+            width: clamp(150px, 30vw, 250px); /* Tamanho responsivo */
+            height: auto;
+            cursor: pointer;
+            transition: transform 0.3s ease-in-out, opacity 0.5s ease-out, box-shadow 0.3s ease;
+            z-index: 20;
+            position: relative; /* Para a sombra */
+            mix-blend-mode: multiply; /* Garante transparência do fundo branco */
+        }
+
+        #stamp:hover {
+            transform: scale(0.98) rotate(3deg); /* Reduz levemente no hover */
+            
+        }
+
+        #stamp.fade-out {
+            opacity: 0;
+            transform: scale(0.5);
+            pointer-events: none; /* Impede cliques durante o fade */
+        }
+
+        .initial-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            width: 100vw;
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: 30;
+            background-color: var(--bg-color);
+            isolation: isolate; /* Cria um novo contexto de empilhamento para isolar a mistura */
+        }
+
+        .start-hint {
+            margin-top: 2.5rem;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 0.25em;
+            color: var(--text-color);
+            opacity: 0.3;
+            font-weight: 400;
+            transition: opacity 0.5s ease;
+            pointer-events: none; /* Garante que o clique não seja bloqueado se sobrepor algo */
+        }
+
+        /* Quando o selo desvanece, o texto também some */
+        #stamp.fade-out ~ .start-hint {
+            opacity: 0;
+        }
+    </style>
+</head>
+<body class="state-indifference">
+
+    <!-- Webcam oculta --><video id="webcam" autoplay playsinline></video>
+
+    <!-- Tela Inicial com Selo --><div class="initial-screen" id="initialScreen">
+        <!-- Imagem atualizada -->
+        <img id="stamp" src="https://i.postimg.cc/TP1Skgb8/Selo.png" alt="Selo postal Birdwatching">
+        <p class="start-hint">clique para iniciar</p>
+    </div>
+
+    <!-- Preview da Câmera (Novo Elemento) -->
+    <div id="eye-preview">
+        <video id="preview-video" autoplay playsinline muted></video>
+    </div>
+
+    <!-- Overlay de Carregamento/Erro (inicialmente invisível) --><div id="overlay">
+        <p class="max-w-md text-sm text-gray-500 mb-8 leading-relaxed">
+            Este projeto requer acesso à sua câmera e áudio.<br>
+            As imagens são processadas localmente e nunca são enviadas para servidores.<br><br>
+            A experiência reage ao seu olhar e utiliza som.
+        </p>
+        <button id="startBtn" class="btn-start">Iniciar Experiência</button>
+        <div class="loader" id="loadingSpinner"></div>
+        <p id="loadingText" class="mt-4 text-xs text-gray-600 hidden">Carregando modelos de visão...</p>
+    </div>
+
+    <!-- Contador Principal --><div class="counter-container" id="counterContainer">
+        <div id="counter">0</div>
+        <div id="status-text">Aguardando Olhar</div>
+    </div>
+
+    <!-- Botão Sobre (Ícone Lucide Help) -->
+    <button class="about-trigger" id="aboutBtn" aria-label="Sobre o projeto">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-help">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <path d="M12 17h.01"/>
+        </svg>
+    </button>
+
+    <!-- Modal Sobre --><div id="about-modal">
+        <button class="close-modal" id="closeAbout">&times;</button>
+        <div class="max-w-2xl mx-auto py-8">
+            <h2 class="text-xl uppercase tracking-widest mb-6 text-gray-700 border-b border-gray-300 pb-4">Sobre</h2>
+            
+            <p class="mb-6 text-sm leading-relaxed text-gray-600">
+                <strong class="text-gray-900">Birdwatching</strong> é uma intervenção de media art que se vale da observação para questionar nossa atenção e responsabilidade diante de conflitos distantes de nós.
+            </p>
+
+            <p class="text-sm text-gray-600 mb-4">
+                O contador representa perdas. Ele avança implacavelmente acompanhado de um <strong>tom agudo crescente</strong> apenas quando você desvia o olhar. Quando você encara a tela, a contagem cessa e o silêncio retorna.
+            </p>
+            
+            <div class="quote">
+                "O problema não é que as pessoas lembrem através de fotografias, mas que elas se lembrem apenas das fotografias... A compaixão é uma emoção instável. Precisa ser traduzida em ação, ou murcha."
+                <br><span class="text-xs mt-2 block">— Susan Sontag, Diante da Dor dos Outros</span>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Scripts --><script type="module">
+        import {
+            FilesetResolver,
+            FaceLandmarker
+        } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0";
+
+        const video = document.getElementById("webcam");
+        const previewVideo = document.getElementById("preview-video"); // Referência ao novo vídeo
+        const eyePreviewContainer = document.getElementById("eye-preview"); // Container do preview
+        const overlay = document.getElementById("overlay");
+        const counterContainer = document.getElementById("counterContainer");
+        const counterElement = document.getElementById("counter");
+        const statusText = document.getElementById("status-text");
+        const body = document.body;
+        const loadingSpinner = document.getElementById("loadingSpinner");
+        const loadingText = document.getElementById("loadingText");
+        const initialScreen = document.getElementById("initialScreen");
+        const stamp = document.getElementById("stamp");
+
+        // Estado do sistema
+        let faceLandmarker;
+        let webcamRunning = false;
+        let lastVideoTime = -1;
+        let results = undefined;
+        let isWitnessing = false;
+        
+        // Configuração do contador
+        let currentCount = 0; // Começa do 0
+        let exactCount = 0;
+        let speed = 0;
+        const BASE_SPEED = 0.4; // Velocidade de incremento quando não está olhando
+        const ACCELERATION = 0.01;
+        let lastFrameTime = 0;
+
+        // Sistema de Áudio (Oscillator)
+        let audioCtx;
+        let gainNode;
+        let oscillator;
+        let audioInitialized = false;
+        let currentVolume = 0;
+        
+        // Configurações do Som
+        const MAX_VOLUME = 0.10; // Volume máximo seguro mas irritante para onda pura
+        const RAMP_DURATION_MS = 60000; // 1 minuto para atingir o máximo
+
+        function initAudio() {
+            if (audioInitialized) return;
+            
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+                
+                // Criar Oscilador para som robótico/apito
+                oscillator = audioCtx.createOscillator();
+                oscillator.type = 'sawtooth'; // Dente de serra para som mais "áspero/robótico"
+                oscillator.frequency.setValueAtTime(1800, audioCtx.currentTime); // 1800Hz - agudo e irritante
+
+                // GainNode para controle de volume
+                gainNode = audioCtx.createGain();
+                gainNode.gain.value = 0; // Começa mudo
+
+                // Conexões: Oscillator -> Gain -> Output
+                oscillator.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                
+                oscillator.start();
+                audioInitialized = true;
+                console.log("Audio inicializado");
+            } catch (e) {
+                console.error("Falha ao inicializar áudio:", e);
+            }
+        }
+
+        // Inicialização do MediaPipe
+        async function createFaceLandmarker() {
+            loadingSpinner.style.display = 'block';
+            loadingText.classList.remove('hidden');
+            const filesetResolver = await FilesetResolver.forVisionTasks(
+                "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/wasm"
+            );
+            faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+                baseOptions: {
+                    modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
+                    delegate: "GPU"
+                },
+                outputFaceBlendshapes: true,
+                runningMode: "VIDEO",
+                numFaces: 1
+            });
+            loadingSpinner.style.display = 'none';
+            loadingText.classList.add('hidden');
+        }
+
+        // Controle da Webcam
+        async function enableCam() {
+            if (!faceLandmarker) {
+                console.log("Aguarde o modelo carregar.");
+                overlay.classList.add('active'); // Mostrar overlay com mensagem de erro
+                return;
+            }
+
+            webcamRunning = true;
+            
+            const constraints = { video: { width: 640, height: 480 } };
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                
+                // Vídeo de lógica (escondido)
+                video.srcObject = stream;
+                video.addEventListener("loadeddata", predictWebcam);
+
+                // Vídeo de UI (Preview dos olhos)
+                previewVideo.srcObject = stream;
+                
+                // Ativar elementos da UI
+                counterContainer.classList.add('active');
+                eyePreviewContainer.classList.add('active'); // Mostrar o preview dos olhos
+                
+                requestAnimationFrame(updateCounter);
+
+            } catch (err) {
+                alert("Erro ao acessar câmera. A permissão é necessária para a experiência.");
+                console.error(err);
+                // Mostrar overlay com botão de tentar novamente
+                overlay.classList.add('active');
+                document.getElementById('startBtn').style.display = 'block';
+                document.getElementById('startBtn').innerText = "Tentar Novamente";
+            }
+        }
+
+        // Loop de Detecção Facial
+        async function predictWebcam() {
+            if (video.currentTime !== lastVideoTime) {
+                lastVideoTime = video.currentTime;
+                results = faceLandmarker.detectForVideo(video, performance.now());
+            }
+
+            // Lógica Core:
+            if (results.faceLandmarks && results.faceLandmarks.length > 0) {
+                // O rosto foi detectado, agora verificamos se os olhos estão fechados
+                // Acessamos os blendshapes (expressões faciais)
+                const faceBlendshapes = results.faceBlendshapes[0].categories;
+                
+                // Encontrar os scores de piscada (0 = aberto, 1 = fechado)
+                const blinkLeft = faceBlendshapes.find(shape => shape.categoryName === "eyeBlinkLeft")?.score || 0;
+                const blinkRight = faceBlendshapes.find(shape => shape.categoryName === "eyeBlinkRight")?.score || 0;
+                
+                // Se ambos os olhos estiverem fechados (score > 0.6), considera que não está testemunhando
+                if (blinkLeft > 0.6 && blinkRight > 0.6) {
+                    isWitnessing = false; // Olhos fechados -> Contador avança
+                } else {
+                    isWitnessing = true;  // Olhos abertos -> Testemunhando -> Contador para
+                }
+            } else {
+                // Rosto não detectado -> Contador avança
+                isWitnessing = false;
+            }
+
+            updateVisualState();
+
+            if (webcamRunning) {
+                window.requestAnimationFrame(predictWebcam);
+            }
+        }
+
+        function updateVisualState() {
+            if (isWitnessing) {
+                body.classList.remove('state-indifference');
+                body.classList.add('state-witnessing');
+                // Ícone Olho Aberto (Lucide: Eye)
+                statusText.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eye"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>`;
+            } else {
+                body.classList.remove('state-witnessing');
+                body.classList.add('state-indifference');
+                // Ícone Olho Fechado/Riscado (Lucide: Eye Off)
+                statusText.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eye-off"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>`;
+            }
+        }
+
+        function updateCounter(timestamp) {
+            if (!lastFrameTime) lastFrameTime = timestamp;
+            
+            // Lógica do Contador e Áudio
+            if (!isWitnessing) {
+                // ACELERAÇÃO e VOLUME CRESCENTE
+                speed = Math.min(speed + ACCELERATION, 2.5);
+                exactCount += speed;
+
+                // Aumentar volume gradualmente se não estiver olhando
+                if (audioInitialized && gainNode) {
+                    // Cálculo do incremento para durar 1 minuto (assumindo ~60fps)
+                    // 60s * 60fps = 3600 frames
+                    // Incremento = MAX_VOLUME / 3600
+                    const increment = MAX_VOLUME / (60 * 60); 
+                    
+                    currentVolume = Math.min(currentVolume + increment, MAX_VOLUME);
+                    // Transição suave de 0.1s para evitar "clicks" no áudio
+                    gainNode.gain.setTargetAtTime(currentVolume, audioCtx.currentTime, 0.1);
+                }
+
+            } else {
+                // PARADA e SILÊNCIO IMEDIATO
+                speed = 0;
+
+                // Reduzir volume rapidamente para 0
+                if (audioInitialized && gainNode) {
+                    currentVolume = Math.max(currentVolume - 0.05, 0);
+                    gainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+                    currentVolume = 0; // Reset forçado
+                }
+            }
+
+            if (Math.floor(exactCount) > currentCount) {
+                currentCount = Math.floor(exactCount);
+                counterElement.innerText = currentCount.toLocaleString('pt-BR');
+            }
+
+            lastFrameTime = timestamp;
+            requestAnimationFrame(updateCounter);
+        }
+
+        // Event Listeners
+        stamp.addEventListener("click", async () => {
+            // Inicializar áudio no clique do usuário (exigência de navegadores)
+            initAudio();
+            
+            stamp.classList.add('fade-out');
+            setTimeout(async () => {
+                initialScreen.style.display = 'none';
+                overlay.classList.add('active'); // Mostrar overlay para permissão da câmera
+                await createFaceLandmarker(); // Carregar o modelo
+                enableCam(); // Tentar ligar a câmera
+                overlay.classList.remove('active'); // Esconder overlay se a câmera for ligada
+            }, 800); // Tempo para a animação fade-out
+        });
+
+        // Este listener para o botão "Tentar Novamente" no overlay
+        document.getElementById('startBtn').addEventListener('click', async () => {
+            initAudio(); // Garantir áudio também aqui
+            overlay.classList.remove('active'); // Esconder overlay enquanto tenta
+            await createFaceLandmarker(); // Recarregar/garantir modelo
+            enableCam(); // Tentar ligar a câmera
+        });
+
+        // Modal Logic
+        const aboutModal = document.getElementById('about-modal');
+        const aboutBtn = document.getElementById('aboutBtn');
+        const closeAbout = document.getElementById('closeAbout');
+
+        aboutBtn.addEventListener('click', () => {
+            aboutModal.classList.add('open');
+        });
+
+        closeAbout.addEventListener('click', () => {
+            aboutModal.classList.remove('open');
+        });
+
+        aboutModal.addEventListener('click', (e) => {
+            if (e.target === aboutModal) {
+                aboutModal.classList.remove('open');
+            }
+        });
+
+    </script>
+</body>
+</html>
